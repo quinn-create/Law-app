@@ -10,21 +10,14 @@ import { fromTz, DEFAULT_TZ } from "@/lib/time";
 import type { TaskPriority } from "@/types/db";
 
 /**
- * Build a Date whose LOCAL components read as the user's wall clock in `tz`.
- * chrono-node interprets its `ref` date via local getters (getHours, etc.),
- * so on Vercel (UTC) an unadjusted `new Date()` makes "today"/"tomorrow" flip
- * a day early for the evening in CT. This gives chrono a ref anchored to tz.
+ * Return a Date whose LOCAL getters (getHours, getFullYear, etc.) read as
+ * the user's wall clock in `tz`. chrono-node interprets its `ref` date via
+ * local getters, so on Vercel (UTC) or a differently-zoned dev machine an
+ * unadjusted `new Date()` makes "today"/"tomorrow" resolve to the wrong
+ * calendar day. `toZonedTime` returns exactly that Date shape.
  */
 function tzAnchoredRef(now: Date, tz: string): Date {
-  const zoned = toZonedTime(now, tz);
-  return new Date(
-    zoned.getUTCFullYear(),
-    zoned.getUTCMonth(),
-    zoned.getUTCDate(),
-    zoned.getUTCHours(),
-    zoned.getUTCMinutes(),
-    zoned.getUTCSeconds()
-  );
+  return toZonedTime(now, tz);
 }
 
 const ToolOutputSchema = z.object({
