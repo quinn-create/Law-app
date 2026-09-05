@@ -1,10 +1,4 @@
-import {
-  addDays,
-  endOfDay,
-  endOfWeek,
-  startOfDay,
-  startOfWeek,
-} from "date-fns";
+import { addDays, endOfDay, startOfDay, startOfWeek } from "date-fns";
 import { formatInTimeZone, fromZonedTime, toZonedTime } from "date-fns-tz";
 
 export const DEFAULT_TZ = "America/Chicago";
@@ -59,16 +53,18 @@ export function dayBoundsUTC(now: Date, tz: string = DEFAULT_TZ) {
 }
 
 /**
- * Returns the [start, end) range of "this week" (Mon..Sun) starting AFTER today.
- * i.e. [tomorrow 00:00 CT, end of next Sunday 23:59:59 CT].
+ * Rolling 7-day window that starts AFTER today: [tomorrow 00:00, end of the
+ * 7th day thereafter], all interpreted in `tz`. We can't anchor on the ISO
+ * week boundary because `endOfWeek` collapses to the current day on Sunday
+ * and hides everything more than a couple of days out mid-week.
  */
 export function weekAheadBoundsUTC(now: Date, tz: string = DEFAULT_TZ) {
   const zonedNow = toZonedTime(now, tz);
   const tomorrowStart = startOfDay(addDays(zonedNow, 1));
-  const sundayEnd = endOfDay(endOfWeek(zonedNow, { weekStartsOn: 1 }));
+  const seventhEnd = endOfDay(addDays(zonedNow, 7));
   return {
     startUTC: fromZonedTime(tomorrowStart, tz),
-    endUTC: fromZonedTime(sundayEnd, tz),
+    endUTC: fromZonedTime(seventhEnd, tz),
   };
 }
 

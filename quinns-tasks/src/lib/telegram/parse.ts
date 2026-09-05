@@ -2,12 +2,30 @@ import "server-only";
 
 import Anthropic from "@anthropic-ai/sdk";
 import * as chrono from "chrono-node";
-import { formatInTimeZone } from "date-fns-tz";
+import { formatInTimeZone, toZonedTime } from "date-fns-tz";
 import { z } from "zod";
 
 import { serverEnv } from "@/lib/env";
 import { fromTz, DEFAULT_TZ } from "@/lib/time";
 import type { TaskPriority } from "@/types/db";
+
+/**
+ * Build a Date whose LOCAL components read as the user's wall clock in `tz`.
+ * chrono-node interprets its `ref` date via local getters (getHours, etc.),
+ * so on Vercel (UTC) an unadjusted `new Date()` makes "today"/"tomorrow" flip
+ * a day early for the evening in CT. This gives chrono a ref anchored to tz.
+ */
+function tzAnchoredRef(now: Date, tz: string): Date {
+  const zoned = toZonedTime(now, tz);
+  return new Date(
+    zoned.getUTCFullYear(),
+    zoned.getUTCMonth(),
+    zoned.getUTCDate(),
+    zoned.getUTCHours(),
+    zoned.getUTCMinutes(),
+    zoned.getUTCSeconds()
+  );
+}
 
 const ToolOutputSchema = z.object({
   title: z.string().min(1).max(500),
@@ -175,7 +193,8 @@ export function parseWithChrono(
     };
   }
 
-  const results = chrono.parse(text, now, { forwardDate: true });
+  const ref = tzAnchoredRef(now, tz);
+  const results = chrono.parse(text, ref, { forwardDate: true });
   const first = results[0];
   if (!first) {
     return {
@@ -191,26 +210,16 @@ export function parseWithChrono(
 
   const hasTime = first.start.isCertain("hour");
   const wallClock = first.start.date();
-  // chrono returns a Date in the system's TZ. Treat its components as the
-  // user's wall-clock time and re-anchor to the configured tz.
-  const wallClockUtc = new Date(
-    Date.UTC(
-      wallClock.getFullYear(),
-      wallClock.getMonth(),
-      wallClock.getDate(),
-      hasTime ? wallClock.getHours() : 9,
-      hasTime ? wallClock.getMinutes() : 0,
-      0,
-      0
-    )
-  );
-  // Build an "as-if-zoned" Date by offsetting the wallclock UTC into tz.
+  // chrono's result Date has LOCAL components representing the intended wall
+  // time (since we passed it a tz-anchored ref). Rebuild a local Date with
+  // the same y/m/d and a 9 AM default when the message had no time-of-day,
+  // then re-anchor to `tz` for storage as UTC.
   const asZoned = new Date(
-    wallClockUtc.getUTCFullYear(),
-    wallClockUtc.getUTCMonth(),
-    wallClockUtc.getUTCDate(),
-    wallClockUtc.getUTCHours(),
-    wallClockUtc.getUTCMinutes()
+    wallClock.getFullYear(),
+    wallClock.getMonth(),
+    wallClock.getDate(),
+    hasTime ? wallClock.getHours() : 9,
+    hasTime ? wallClock.getMinutes() : 0
   );
   const due = fromTz(asZoned, tz);
 

@@ -1,6 +1,10 @@
 import "server-only";
 
+import { addDays, startOfDay } from "date-fns";
+import { fromZonedTime, toZonedTime } from "date-fns-tz";
+
 import type { AppSupabaseClient } from "@/lib/supabase/types";
+import { DEFAULT_TZ } from "@/lib/time";
 import type { Task, TaskInsert, TaskUpdate } from "@/types/db";
 
 export type CreateTaskInput = {
@@ -71,10 +75,16 @@ export async function snoozeTask(
   supabase: AppSupabaseClient,
   userId: string,
   taskId: string,
-  duration: "1d" | "3d" | "1w"
+  duration: "1d" | "3d" | "1w",
+  tz: string = DEFAULT_TZ
 ) {
-  const ms = { "1d": 1, "3d": 3, "1w": 7 }[duration] * 24 * 60 * 60 * 1000;
-  const target = new Date(Date.now() + ms).toISOString();
+  const days = { "1d": 1, "3d": 3, "1w": 7 }[duration];
+  // Snooze to the START of that day in the user's tz (00:00 local). A "1d"
+  // snooze taken at any point today therefore surfaces on tomorrow's 6 AM
+  // digest — a plain now+24h would land after the digest fires and skip it.
+  const zonedNow = toZonedTime(new Date(), tz);
+  const targetDate = fromZonedTime(startOfDay(addDays(zonedNow, days)), tz);
+  const target = targetDate.toISOString();
   return updateTask(supabase, userId, taskId, {
     status: "SNOOZED",
     snoozed_until: target,

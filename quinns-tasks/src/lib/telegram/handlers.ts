@@ -11,7 +11,7 @@ import {
   deleteTask,
   snoozeTask,
 } from "@/lib/tasks/mutations";
-import { buildDailyDigest, listAllTasks } from "@/lib/tasks/queries";
+import { buildDailyDigest } from "@/lib/tasks/queries";
 import { formatCT, DEFAULT_TZ } from "@/lib/time";
 import { parseTaskMessage } from "@/lib/telegram/parse";
 import type { Task } from "@/types/db";
@@ -170,10 +170,10 @@ export function registerHandlers(bot: Bot) {
           { parse_mode: "HTML" }
         );
       } else if (action === "snooze1d") {
-        await snoozeTask(supabase, link.userId, taskId, "1d");
+        await snoozeTask(supabase, link.userId, taskId, "1d", link.tz);
         await ctx.answerCallbackQuery({ text: "Snoozed 1 day 💤" });
       } else if (action === "snooze1w") {
-        await snoozeTask(supabase, link.userId, taskId, "1w");
+        await snoozeTask(supabase, link.userId, taskId, "1w", link.tz);
         await ctx.answerCallbackQuery({ text: "Snoozed 1 week 💤" });
       } else if (action === "delete") {
         await deleteTask(supabase, link.userId, taskId);
@@ -344,9 +344,23 @@ async function longHandler(ctx: Context) {
 }
 
 /**
- * /done <n> and /del <n> — n is a 1-based index into the user's
- * most-recently-created OPEN tasks. Tiny convenience for the bot UX; the
- * inline keyboard is the canonical way to do this.
+ * Build the numbered task list that /done, /del, /snooze operate on.
+ * It MUST match the ordering the user just saw in /today so a number they
+ * copy from that message picks the correct task: overdue first (in bucket
+ * order), then today. The inline-keyboard buttons remain the canonical way
+ * to act on any other task.
+ */
+async function buildActionList(
+  supabase: ReturnType<typeof createSupabaseAdminClient>,
+  userId: string,
+  tz: string
+) {
+  const buckets = await buildDailyDigest(supabase, userId, tz);
+  return [...buckets.overdue, ...buckets.today];
+}
+
+/**
+ * /done <n> and /del <n>. n is a 1-based index into the /today listing.
  */
 function numberedActionHandler(action: "done" | "delete") {
   return async (ctx: CommandContext<Context>) => {
@@ -355,17 +369,17 @@ function numberedActionHandler(action: "done" | "delete") {
     const arg = ctx.match?.trim();
     const idx = arg ? parseInt(arg, 10) : NaN;
     if (!Number.isFinite(idx) || idx < 1) {
-      await ctx.reply(`Usage: <code>/${action === "done" ? "done" : "del"} 1</code>`, {
-        parse_mode: "HTML",
-      });
+      await ctx.reply(
+        `Usage: <code>/${action === "done" ? "done" : "del"} 1</code> — number refers to the list from /today.`,
+        { parse_mode: "HTML" }
+      );
       return;
     }
     const supabase = createSupabaseAdminClient();
-    const all = await listAllTasks(supabase, link.userId);
-    const open = all.filter((t) => t.status === "OPEN" || t.status === "SNOOZED");
-    const target = open[idx - 1];
+    const list = await buildActionList(supabase, link.userId, link.tz);
+    const target = list[idx - 1];
     if (!target) {
-      await ctx.reply(`No task #${idx}.`);
+      await ctx.reply(`No task #${idx} in /today.`);
       return;
     }
     if (action === "done") {
@@ -384,20 +398,22 @@ async function snoozeCommandHandler(ctx: CommandContext<Context>) {
   const arg = ctx.match?.trim() ?? "";
   const m = arg.match(/^(\d+)\s+(1d|3d|1w)$/);
   if (!m) {
-    await ctx.reply("Usage: <code>/snooze 1 1d|3d|1w</code>", { parse_mode: "HTML" });
+    await ctx.reply(
+      "Usage: <code>/snooze 1 1d|3d|1w</code> — number refers to the list from /today.",
+      { parse_mode: "HTML" }
+    );
     return;
   }
   const idx = parseInt(m[1]!, 10);
   const dur = m[2]! as "1d" | "3d" | "1w";
   const supabase = createSupabaseAdminClient();
-  const all = await listAllTasks(supabase, link.userId);
-  const open = all.filter((t) => t.status === "OPEN" || t.status === "SNOOZED");
-  const target = open[idx - 1];
+  const list = await buildActionList(supabase, link.userId, link.tz);
+  const target = list[idx - 1];
   if (!target) {
-    await ctx.reply(`No task #${idx}.`);
+    await ctx.reply(`No task #${idx} in /today.`);
     return;
   }
-  await snoozeTask(supabase, link.userId, target.id, dur);
+  await snoozeTask(supabase, link.userId, target.id, dur, link.tz);
   await ctx.reply(`💤 Snoozed ${dur}: ${escapeHtml(target.title)}`, {
     parse_mode: "HTML",
   });

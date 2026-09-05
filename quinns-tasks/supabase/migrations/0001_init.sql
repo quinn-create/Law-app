@@ -111,14 +111,15 @@ alter table public.link_codes      enable row level security;
 alter table public.tasks           enable row level security;
 
 -- Drop policies if they exist so this migration is idempotent.
-drop policy if exists "profiles self read"   on public.profiles;
-drop policy if exists "profiles self update" on public.profiles;
-drop policy if exists "tg_links self read"   on public.telegram_links;
-drop policy if exists "link_codes self read" on public.link_codes;
-drop policy if exists "tasks self read"      on public.tasks;
-drop policy if exists "tasks self insert"    on public.tasks;
-drop policy if exists "tasks self update"    on public.tasks;
-drop policy if exists "tasks self delete"    on public.tasks;
+drop policy if exists "profiles self read"     on public.profiles;
+drop policy if exists "profiles self update"   on public.profiles;
+drop policy if exists "tg_links self read"     on public.telegram_links;
+drop policy if exists "link_codes self read"   on public.link_codes;
+drop policy if exists "link_codes self insert" on public.link_codes;
+drop policy if exists "tasks self read"        on public.tasks;
+drop policy if exists "tasks self insert"      on public.tasks;
+drop policy if exists "tasks self update"      on public.tasks;
+drop policy if exists "tasks self delete"      on public.tasks;
 
 -- profiles: users can read/update their own row
 create policy "profiles self read"
@@ -135,10 +136,15 @@ create policy "tg_links self read"
   on public.telegram_links for select to authenticated
   using (user_id = auth.uid());
 
--- link_codes: writes from server only; users can read their own.
+-- link_codes: users can read AND create their own codes.
+-- (The /link Telegram handler still consumes/updates via service role.)
 create policy "link_codes self read"
   on public.link_codes for select to authenticated
   using (user_id = auth.uid());
+
+create policy "link_codes self insert"
+  on public.link_codes for insert to authenticated
+  with check (user_id = auth.uid());
 
 -- tasks: full CRUD scoped to the row's user_id
 create policy "tasks self read"

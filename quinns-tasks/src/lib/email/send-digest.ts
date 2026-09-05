@@ -36,12 +36,15 @@ export async function sendDailyDigest(opts: {
 
   const supabase = createSupabaseAdminClient();
   const buckets = await buildDailyDigest(supabase, opts.userId, tz, now);
+  // The digest deliberately caps someday at 10 rows so the email stays
+  // scannable; the dashboard and /long Telegram command render the full list.
+  const somedayForEmail = buckets.someday.slice(0, 10);
 
   const counts = {
     overdue: buckets.overdue.length,
     today: buckets.today.length,
     thisWeek: buckets.thisWeek.length,
-    someday: buckets.someday.length,
+    someday: somedayForEmail.length,
   };
   const total = counts.overdue + counts.today + counts.thisWeek + counts.someday;
   if (total === 0) {
@@ -68,7 +71,7 @@ export async function sendDailyDigest(opts: {
       overdue: buckets.overdue,
       today: buckets.today,
       thisWeek: buckets.thisWeek,
-      someday: buckets.someday,
+      someday: somedayForEmail,
     }),
   });
   if (result.error) {

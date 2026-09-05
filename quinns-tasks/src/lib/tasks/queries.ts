@@ -89,7 +89,7 @@ export async function buildDailyDigest(
     overdue: sortTasks(overdue),
     today: sortTasks(today),
     thisWeek: sortTasks(thisWeek),
-    someday: sortTasks(someday).slice(0, 10),
+    someday: sortTasks(someday),
   };
 }
 

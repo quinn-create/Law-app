@@ -105,8 +105,8 @@ export async function snoozeTaskAction(
   taskId: string,
   duration: "1d" | "3d" | "1w"
 ) {
-  const { supabase, userId } = await authedClient();
-  await snoozeTask(supabase, userId, taskId, duration);
+  const { supabase, userId, tz } = await authedClient();
+  await snoozeTask(supabase, userId, taskId, duration, tz);
   revalidatePath("/dashboard");
 }
 
